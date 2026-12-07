@@ -140,7 +140,7 @@ Hardware executes threads in groups of 32 called **warps**. All 32 lanes of a wa
 | Shared memory | One block | Up to 64 KiB per SM | Query batches, coordinate tiles, the top-k buffers |
 | L2 cache | Whole GPU | 4 MiB | Rows re-read by several query groups |
 | Global memory (GDDR6) | Whole GPU | 16 GB at 320 GB/s | The resident index, the distance matrix, candidate lists |
-| Host memory over PCIe 3.0 x16 | CPU and GPU | System RAM, about 16 GB/s theoretical | Queries in, candidates out |
+| Host memory over PCIe 3.0 x16 | CPU and GPU | System RAM, about 16 GB/s theoretical (measured: 12.4 GB/s pinned, 4.7 GB/s pageable) | Queries in, candidates out |
 
 Each step down is roughly an order of magnitude slower. The whole design is about keeping data in the fastest level that can hold it, and moving it down the hierarchy as rarely as possible.
 
@@ -150,7 +150,11 @@ Scoring one query against one row of dimension d reads 4d bytes and performs abo
 
 A single query is far below it. The fastest possible single-query scan of 1M × 128 vectors is reading 512 MB at 320 GB/s, about 1.6 ms (*prediction*, a lower bound). At 1M × 768 it is about 9.6 ms. Real kernels reach some fraction of peak bandwidth.
 
+**Measured** ([BENCHMARKS.md](BENCHMARKS.md#where-the-time-goes)): `rowwarp` took 2.04 ms at 1M × 128 and 11.8 ms at 1M × 768. That is 251 and 260 GB/s, 79% and 81% of peak. The prediction was a lower bound, and the kernel came within about 20% of it.
+
 **Batching changes the ratio.** If one row load serves B queries, the kernel performs 0.75 × B operations per byte. At B ≈ 33 the T4 would reach its compute limit. This is why the GPU's advantage is expected to grow with batch size, and why the benchmark grid varies the batch.
+
+**Measured:** at 1M × 128, CUDA's speedup over the SIMD scan grew from 28× at batch 1 to 134× at batch 64. Throughput then stopped growing between batch 64 and 256 (5,316 → 5,135 queries/s), consistent with the kernel crossing the compute limit somewhere above B ≈ 33.
 
 ### Coalescing: how a warp reads memory
 
@@ -173,6 +177,8 @@ Shared memory is divided into 32 **banks**. If two lanes of a warp read differen
 ### Occupancy
 
 **Occupancy** is the fraction of an SM's warp slots that are filled. A T4 SM holds up to 32 resident warps (spec). Each block's need for registers and shared memory limits how many blocks fit at once. With 256-thread blocks, an SM fits four blocks only if each thread uses at most 64 registers (64K ÷ 1,024 threads). The build prints actual register and shared-memory use per kernel (`--ptxas-options=-v`, saved to `ptxas.txt` by the GPU suite), so you can do this arithmetic for the real kernels.
+
+**Measured on sm_75** ([ptxas.txt](benchmarks/results_t4/ptxas.txt)): `tiled` uses 59 registers, so four 256-thread blocks fit per SM (32 of 32 warps). `rowwarp` for 16 queries uses 72 registers, which is over 64, so only three blocks fit (24 of 32 warps, 75% theoretical occupancy). Its 1-query version uses 41 registers.
 
 Higher occupancy hides memory latency, because the SM can switch to another warp while one waits. It is not a goal in itself. The tiled kernel deliberately spends registers on a 4 × 4 accumulator tile to increase arithmetic per load. That can be the right trade even if fewer warps fit.
 
