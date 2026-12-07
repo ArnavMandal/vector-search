@@ -1,0 +1,3 @@
+  device 0: Tesla T4 (sm_75, 40 SMs, 14911 MiB)
+  device 1: Tesla T4 (sm_75, 40 SMs, 14911 MiB)
+CUDA tests passed (11298 checks, device: Tesla T4)

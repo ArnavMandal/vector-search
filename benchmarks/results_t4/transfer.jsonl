@@ -1,0 +1,18 @@
+{"device": "Tesla T4", "compute_capability": "7.5"}
+{"measure": "empty_kernel_launch", "median_us": 4.064}
+{"measure": "h2d_pageable", "mib": 1, "median_ms": 0.2840, "gb_per_s": 3.69}
+{"measure": "h2d_pinned", "mib": 1, "median_ms": 0.0944, "gb_per_s": 11.10}
+{"measure": "d2h_pageable", "mib": 1, "median_ms": 0.3149, "gb_per_s": 3.33}
+{"measure": "d2h_pinned", "mib": 1, "median_ms": 0.0880, "gb_per_s": 11.92}
+{"measure": "h2d_pageable", "mib": 16, "median_ms": 3.2442, "gb_per_s": 5.17}
+{"measure": "h2d_pinned", "mib": 16, "median_ms": 1.3803, "gb_per_s": 12.16}
+{"measure": "d2h_pageable", "mib": 16, "median_ms": 3.6780, "gb_per_s": 4.56}
+{"measure": "d2h_pinned", "mib": 16, "median_ms": 1.2908, "gb_per_s": 13.00}
+{"measure": "h2d_pageable", "mib": 256, "median_ms": 57.1511, "gb_per_s": 4.70}
+{"measure": "h2d_pinned", "mib": 256, "median_ms": 21.7082, "gb_per_s": 12.37}
+{"measure": "d2h_pageable", "mib": 256, "median_ms": 56.1771, "gb_per_s": 4.78}
+{"measure": "d2h_pinned", "mib": 256, "median_ms": 20.4219, "gb_per_s": 13.14}
+{"measure": "h2d_pageable", "mib": 1024, "median_ms": 226.7960, "gb_per_s": 4.73}
+{"measure": "h2d_pinned", "mib": 1024, "median_ms": 86.8143, "gb_per_s": 12.37}
+{"measure": "d2h_pageable", "mib": 1024, "median_ms": 227.6498, "gb_per_s": 4.72}
+{"measure": "d2h_pinned", "mib": 1024, "median_ms": 81.6631, "gb_per_s": 13.15}

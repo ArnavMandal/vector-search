@@ -86,7 +86,7 @@ In C++, construct `vs::Index graph(rows, dim, false, vs::HnswConfig{16, 100})` a
 
 Exact search can run on the CPU (scalar or SIMD) or on an NVIDIA GPU. CUDA is optional. The Makefile never needs it, and CMake builds without it unless you ask.
 
-> **Status.** The CUDA kernels in this branch have not yet been compiled or run on an NVIDIA GPU. The host pipeline (rescoring, the exactness certificate, fallbacks, threading and the Python API) is tested on CPUs through an emulator build, described below. GPU correctness and every GPU number will come from the Kaggle run described in [BENCHMARKS.md](BENCHMARKS.md#how-to-reproduce-on-a-gpu). Until then, treat the GPU path as unverified.
+> **Status.** Verified on an NVIDIA Tesla T4 (Kaggle, CUDA 13.0, commit `d0c671b`): all 5 CTest suites pass, including 11,298 CUDA-vs-CPU equality checks, and compute-sanitizer memcheck, racecheck, initcheck and synccheck report 0 errors. Across 36 benchmark settings (10K to 1M rows, 128 to 768 dims, batches 1 to 256), CUDA returned IDs and distances bit-identical to the CPU with 0% fallback. At 1M × 768 a single query takes 12.2 ms on the T4 against 332 ms for the native SIMD scan and 375 ms for FAISS flat on the same 4-vCPU host. Against a faster CPU the gap narrows, and for small single queries FAISS on an Apple M2 is faster. Full numbers and caveats: [BENCHMARKS.md](BENCHMARKS.md#results-nvidia-gpu).
 
 ### Architecture
 
@@ -138,7 +138,7 @@ ids, d, timing = index.profile_search(queries, k=10, backend="cuda")
 print(timing)  # distance_ms, select_ms, upload_ms, download_ms, rerank_ms, total_ms, fallbacks
 ```
 
-`backend` accepts `auto` (default), `scalar`, `simd` or `cuda`. `auto` uses CUDA only for exact searches on an index you placed on the GPU, when queries × rows × dimension reaches `vs.cuda_auto_threshold()`. The default threshold is a placeholder until it is calibrated from measurements. CPU searches release the GIL. `to_gpu()` should not run concurrently with searches on the same index. Concurrent CUDA searches on one index are serialized.
+`backend` accepts `auto` (default), `scalar`, `simd` or `cuda`. `auto` uses CUDA only for exact searches on an index you placed on the GPU, when queries × rows × dimension reaches `vs.cuda_auto_threshold()`. The default, 1,280,000, is the smallest workload measured (1 query × 10,000 rows × 128 dims), where a T4 already beat the native SIMD scan. See [BENCHMARKS.md](BENCHMARKS.md#results-nvidia-gpu). CPU searches release the GIL. `to_gpu()` should not run concurrently with searches on the same index. Concurrent CUDA searches on one index are serialized.
 
 In C++, call `index.to_gpu()` and pass `vs::Backend::Cuda` (and optionally a `vs::GpuTiming*`) as the last arguments of `search`.
 

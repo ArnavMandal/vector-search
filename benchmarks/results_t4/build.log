@@ -1,0 +1,86 @@
+[  5%] Building CXX object CMakeFiles/vector_search.dir/src/index.cpp.o
+[ 15%] Building CUDA object CMakeFiles/transfer-bench.dir/tools/transfer_bench.cu.o
+[ 15%] Building CXX object CMakeFiles/vector_search.dir/src/storage.cpp.o
+[ 21%] Building CXX object CMakeFiles/vector_search.dir/src/distance.cpp.o
+[ 26%] Building CXX object CMakeFiles/vector_search.dir/src/hnsw.cpp.o
+/kaggle/working/vector-search/src/storage.cpp: In member function ‘void vs::Index::save(const std::filesystem::__cxx11::path&) const’:
+/kaggle/working/vector-search/src/storage.cpp:27:49: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]
+   27 |     std::unique_ptr<FILE, decltype(&std::fclose)> file(::fdopen(fd, "wb"), &std::fclose);
+      |                                                 ^
+[ 31%] Building CXX object CMakeFiles/vector_search.dir/src/gpu_search.cpp.o
+[ 36%] Linking CUDA executable transfer-bench
+[ 36%] Built target transfer-bench
+[ 42%] Building CUDA object CMakeFiles/vector_search.dir/src/cuda/backend.cu.o
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12merge_slicesILi1024EEEviiPy' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12merge_slicesILi1024EEEviiPy
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 1 barriers, 16400 bytes smem, 368 bytes cmem[0]
+ptxas info    : Compile time = 155.835 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12select_chunkILi1024EEEvPKfmmmiiPy' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12select_chunkILi1024EEEvPKfmmmiiPy
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 1 barriers, 16400 bytes smem, 400 bytes cmem[0]
+ptxas info    : Compile time = 179.189 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12merge_slicesILi512EEEviiPy' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12merge_slicesILi512EEEviiPy
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 1 barriers, 8208 bytes smem, 368 bytes cmem[0]
+ptxas info    : Compile time = 110.992 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12select_chunkILi512EEEvPKfmmmiiPy' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12select_chunkILi512EEEvPKfmmmiiPy
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 1 barriers, 8208 bytes smem, 400 bytes cmem[0]
+ptxas info    : Compile time = 144.402 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi1EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi1EEEvPKfS4_Pfmmmii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 41 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 15.352 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi2EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi2EEEvPKfS4_Pfmmmii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 62 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 26.206 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi4EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi4EEEvPKfS4_Pfmmmii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 23.193 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi8EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi8EEEvPKfS4_Pfmmmii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 28.299 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi16EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi16EEEvPKfS4_Pfmmmii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 72 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 43.770 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd14distance_tiledEPKfS3_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd14distance_tiledEPKfS3_Pfmmmii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 59 registers, used 1 barriers, 8320 bytes smem, 408 bytes cmem[0]
+ptxas info    : Compile time = 38.856 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd14distance_naiveEPKfS3_Pfmmmi' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd14distance_naiveEPKfS3_Pfmmmi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 51 registers, used 0 barriers, 404 bytes cmem[0]
+ptxas info    : Compile time = 8.405 ms
+[ 47%] Linking CXX static library libvector_search.a
+[ 47%] Built target vector_search
+[ 52%] Building CXX object CMakeFiles/vector-search.dir/src/cli.cpp.o
+[ 57%] Building CXX object CMakeFiles/test-engine.dir/tests/engine.cpp.o
+[ 63%] Building CXX object CMakeFiles/test-accelerators.dir/tests/accelerators.cpp.o
+[ 68%] Building CXX object CMakeFiles/test-gpu.dir/tests/gpu.cpp.o
+[ 73%] Linking CXX executable vector-search
+[ 73%] Built target vector-search
+[ 78%] Building CXX object CMakeFiles/vector_search_python.dir/python/bindings.cpp.o
+[ 84%] Linking CXX executable test-accelerators
+[ 89%] Linking CXX executable test-engine
+[ 89%] Built target test-accelerators
+[ 89%] Built target test-engine
+[ 94%] Linking CXX executable test-gpu
+[ 94%] Built target test-gpu
+[100%] Linking CXX shared module vector_search.cpython-313-x86_64-linux-gnu.so
+[100%] Built target vector_search_python

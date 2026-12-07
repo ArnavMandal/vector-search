@@ -244,7 +244,7 @@ Each kernel change is then measured with the `ablation` step of the suite, which
 
 ## 11. Choose a backend
 
-`backend="auto"` picks CUDA only if you placed the index on the GPU with `to_gpu()`, the search is exact, k ≤ 512, and queries × rows × dimension reaches a threshold (`vector_search.set_cuda_auto_threshold`). The default threshold is a conservative placeholder of 2³⁰ until it is set from measured crossover points in [BENCHMARKS.md](BENCHMARKS.md). HNSW and the k-d tree always run on the CPU. Their work is a chain of dependent, data-dependent memory reads, which suits a CPU core better than thousands of threads.
+`backend="auto"` picks CUDA only if you placed the index on the GPU with `to_gpu()`, the search is exact, k ≤ 512, and queries × rows × dimension reaches a threshold (`vector_search.set_cuda_auto_threshold`). The default threshold is 1,280,000: the smallest workload measured (1 query × 10,000 rows × 128 dims), where CUDA on a T4 was already faster than the native SIMD scan ([BENCHMARKS.md](BENCHMARKS.md#results-nvidia-gpu)). Smaller workloads were not measured and stay on the CPU. HNSW and the k-d tree always run on the CPU. Their work is a chain of dependent, data-dependent memory reads, which suits a CPU core better than thousands of threads.
 
 | Situation | Likely best choice | Why |
 | --- | --- | --- |

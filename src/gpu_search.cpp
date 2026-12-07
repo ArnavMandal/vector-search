@@ -19,7 +19,11 @@
 
 namespace vs {
 namespace {
-std::atomic<std::size_t> auto_threshold{std::size_t{1} << 30};
+// queries x rows x dimension at which backend=auto switches to CUDA. 1,280,000 is the smallest
+// workload measured (1 query, 10,000 rows, 128 dims; benchmarks/results_t4). CUDA on a T4 was
+// already faster than native SIMD there, on both the Kaggle Xeon and an Apple M2. Smaller
+// workloads were not measured, so they stay on the CPU.
+std::atomic<std::size_t> auto_threshold{1'280'000};
 
 double elapsed_ms(std::chrono::steady_clock::time_point since) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();

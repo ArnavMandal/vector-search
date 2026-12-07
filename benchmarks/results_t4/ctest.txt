@@ -1,0 +1,16 @@
+Internal ctest changing into directory: /kaggle/working/vector-search/build/cuda
+Test project /kaggle/working/vector-search/build/cuda
+    Start 1: engine
+1/5 Test #1: engine ...........................   Passed    0.02 sec
+    Start 2: accelerators
+2/5 Test #2: accelerators .....................   Passed    0.02 sec
+    Start 3: gpu
+3/5 Test #3: gpu ..............................   Passed    9.35 sec
+    Start 4: cli
+4/5 Test #4: cli ..............................   Passed    0.02 sec
+    Start 5: python
+5/5 Test #5: python ...........................   Passed    0.87 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =  10.30 sec

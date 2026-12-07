@@ -1,0 +1,45 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12merge_slicesILi1024EEEviiPy' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12merge_slicesILi1024EEEviiPy
+ptxas info    : Used 16 registers, used 1 barriers, 16400 bytes smem, 368 bytes cmem[0]
+ptxas info    : Compile time = 155.835 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12select_chunkILi1024EEEvPKfmmmiiPy' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12select_chunkILi1024EEEvPKfmmmiiPy
+ptxas info    : Used 22 registers, used 1 barriers, 16400 bytes smem, 400 bytes cmem[0]
+ptxas info    : Compile time = 179.189 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12merge_slicesILi512EEEviiPy' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12merge_slicesILi512EEEviiPy
+ptxas info    : Used 16 registers, used 1 barriers, 8208 bytes smem, 368 bytes cmem[0]
+ptxas info    : Compile time = 110.992 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12select_chunkILi512EEEvPKfmmmiiPy' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd12select_chunkILi512EEEvPKfmmmiiPy
+ptxas info    : Used 22 registers, used 1 barriers, 8208 bytes smem, 400 bytes cmem[0]
+ptxas info    : Compile time = 144.402 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi1EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi1EEEvPKfS4_Pfmmmii
+ptxas info    : Used 41 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 15.352 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi2EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi2EEEvPKfS4_Pfmmmii
+ptxas info    : Used 62 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 26.206 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi4EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi4EEEvPKfS4_Pfmmmii
+ptxas info    : Used 56 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 23.193 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi8EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi8EEEvPKfS4_Pfmmmii
+ptxas info    : Used 64 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 28.299 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi16EEEvPKfS4_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd16distance_rowwarpILi16EEEvPKfS4_Pfmmmii
+ptxas info    : Used 72 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compile time = 43.770 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd14distance_tiledEPKfS3_Pfmmmii' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd14distance_tiledEPKfS3_Pfmmmii
+ptxas info    : Used 59 registers, used 1 barriers, 8320 bytes smem, 408 bytes cmem[0]
+ptxas info    : Compile time = 38.856 ms
+ptxas info    : Compiling entry function '_ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd14distance_naiveEPKfS3_Pfmmmi' for 'sm_75'
+ptxas info    : Function properties for _ZN2vs4cuda43_GLOBAL__N__50bf7c97_10_backend_cu_65a4e2fd14distance_naiveEPKfS3_Pfmmmi
+ptxas info    : Used 51 registers, used 0 barriers, 404 bytes cmem[0]
+ptxas info    : Compile time = 8.405 ms
