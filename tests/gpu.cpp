@@ -5,6 +5,7 @@
 #include "internal.hpp"
 #include "vector_search.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>

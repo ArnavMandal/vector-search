@@ -55,6 +55,11 @@ if(VS_ENABLE_CUDA)
   endif()
   enable_language(CUDA)
   find_package(CUDAToolkit REQUIRED)
+  # Without this, CMake derives CUDA's dialect from CMAKE_CXX_STANDARD (20),
+  # which older CMake releases cannot express for nvcc. CUDA sources use C++17.
+  set(CMAKE_CUDA_STANDARD 17)
+  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+  set(CMAKE_CUDA_EXTENSIONS OFF)
   target_sources(vector_search PRIVATE src/cuda/backend.cu)
   # -lineinfo maps profiler and sanitizer reports to source lines at no runtime cost.
   # Fast math stays off: the exactness certificate assumes IEEE float32 rounding.
