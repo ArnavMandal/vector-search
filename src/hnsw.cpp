@@ -152,8 +152,8 @@ std::vector<Neighbor> HnswGraph::search_layers(const Score& score, std::size_t e
 }
 
 std::vector<Neighbor> HnswGraph::search(const float* rows, std::size_t dim, const float* query,
-                                        std::size_t ef, HnswTrace* trace) const {
-    const Space space{rows, dim, distance_kernel().compute};
+                                        std::size_t ef, HnswTrace* trace, L2Kernel l2) const {
+    const Space space{rows, dim, l2};
     const auto score = [&](Id, Id id) { return space.score(query, id); };
     thread_local Visits visited;
     if (!trace) return search_layers(score, ef, visited);

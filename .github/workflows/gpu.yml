@@ -1,0 +1,32 @@
+name: GPU
+
+# Runs only on a self-hosted runner labeled `gpu` with an NVIDIA driver, the
+# CUDA toolkit, CMake >= 3.20 and Python 3 with pybind11. See README
+# ("Self-hosted GPU runner"). Never scheduled on GitHub-hosted machines.
+on:
+  workflow_dispatch:
+    inputs:
+      benchmarks:
+        description: "Also run the quick benchmark grid"
+        type: boolean
+        default: false
+
+jobs:
+  cuda:
+    runs-on: [self-hosted, linux, gpu]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user "pybind11>=2.13.6" numpy psutil faiss-cpu
+      - run: benchmarks/run_gpu_suite.sh env gpu-results
+      - run: benchmarks/run_gpu_suite.sh build gpu-results
+      - run: benchmarks/run_gpu_suite.sh test gpu-results
+      - run: benchmarks/run_gpu_suite.sh sanitize gpu-results
+      - if: ${{ inputs.benchmarks }}
+        run: |
+          benchmarks/run_gpu_suite.sh quick gpu-results
+          benchmarks/run_gpu_suite.sh report gpu-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-results
+          path: gpu-results

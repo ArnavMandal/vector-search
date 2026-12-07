@@ -1,8 +1,10 @@
 #include "vector_search.hpp"
 #include "hnsw.hpp"
+#include "internal.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <future>
 #include <limits>
 #include <numeric>
@@ -18,6 +20,21 @@ void validate_finite(std::span<const float> values) {
     if (!std::all_of(values.begin(), values.end(), [](float v) { return std::isfinite(v); }))
         throw std::invalid_argument("coordinates must be finite");
 }
+}
+
+// Split [0, count) into contiguous ranges, one per worker. The caller runs the first.
+void parallel_for(std::size_t count, std::size_t threads, const std::function<void(std::size_t)>& body) {
+    threads = std::max<std::size_t>(1, std::min(threads, count));
+    auto run = [&](std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i) body(i);
+    };
+    std::vector<std::future<void>> workers;
+    const auto chunk = count / threads;
+    auto boundary = [&](std::size_t t) { return t * chunk + std::min(t, count % threads); };
+    for (std::size_t t = 1; t < threads; ++t)
+        workers.push_back(std::async(std::launch::async, run, boundary(t), boundary(t + 1)));
+    run(0, boundary(1));
+    for (auto& worker : workers) worker.get();
 }
 
 Index::Index(std::vector<float> vectors, std::size_t dimension, bool build_tree,
@@ -69,10 +86,10 @@ std::size_t Index::storage_bytes() const {
     return (graph_ ? graph_->storage_bytes() : 0) + vectors_.capacity() * sizeof(float) + (order_.capacity() + axes_.capacity()) * sizeof(std::size_t);
 }
 
-void Index::search_one(const float* query, std::span<Neighbor> out, std::size_t budget) const {
+void Index::search_one(const float* query, std::span<Neighbor> out, std::size_t budget,
+                       L2Kernel l2) const {
     // Keep the worst accepted neighbor at the root of a bounded max-heap.
     std::size_t used = 0;
-    const auto l2 = distance_kernel().compute;
     auto visit = [&](std::size_t id) {
         const float* row = vectors_.data() + id * dim_;
         const Neighbor item{l2(row, query, dim_), id};
@@ -115,8 +132,8 @@ void Index::search_one(const float* query, std::span<Neighbor> out, std::size_t 
 }
 
 void Index::search_hnsw_one(const float* query, std::span<Neighbor> out, std::size_t ef,
-                            HnswTrace* trace) const {
-    const auto best = graph_->search(vectors_.data(), dim_, query, ef, trace);
+                            HnswTrace* trace, L2Kernel l2) const {
+    const auto best = graph_->search(vectors_.data(), dim_, query, ef, trace, l2);
     if (best.size() >= out.size()) {
         std::copy_n(best.begin(), out.size(), out.begin());
         return;
@@ -124,7 +141,7 @@ void Index::search_hnsw_one(const float* query, std::span<Neighbor> out, std::si
     // Pruned edges can leave fewer than k reachable rows. Keep the graph trace
     // separate from the exact scan used to meet the result-count contract.
     if (trace) trace->exact_fallback = true;
-    search_one(query, out, 0);
+    search_one(query, out, 0, l2);
 }
 
 HnswTrace Index::trace_hnsw(std::span<const float> query, std::size_t k, std::size_t efSearch) const {
@@ -135,12 +152,13 @@ HnswTrace Index::trace_hnsw(std::span<const float> query, std::size_t k, std::si
     validate_finite(query);
     HnswTrace trace;
     trace.neighbors.resize(k);
-    search_hnsw_one(query.data(), trace.neighbors, efSearch, &trace);
+    search_hnsw_one(query.data(), trace.neighbors, efSearch, &trace, distance_kernel().compute);
     return trace;
 }
 
 std::vector<Neighbor> Index::search(std::span<const float> queries, std::size_t k,
-                                    std::size_t budget, std::size_t threads, std::size_t efSearch) const {
+                                    std::size_t budget, std::size_t threads, std::size_t efSearch,
+                                    Backend backend, GpuTiming* timing) const {
     if (queries.size() % dim_) throw std::invalid_argument("query dimension mismatch");
     if (!threads || !k) throw std::invalid_argument("k and threads must be positive");
     k = std::min(k, size());
@@ -152,23 +170,16 @@ std::vector<Neighbor> Index::search(std::span<const float> queries, std::size_t 
     const auto count = queries.size() / dim_;
     if (!count) return {};
     if (count > std::vector<Neighbor>().max_size() / k) throw std::length_error("too many results");
+    const auto mode = resolve_backend(backend, count, k, budget, efSearch);
+    if (mode == Backend::Cuda) return search_cuda(queries, k, threads, timing);
+    const auto l2 = (mode == Backend::Scalar ? scalar_kernel() : distance_kernel()).compute;
     std::vector<Neighbor> result(count * k);
-    auto run = [&](std::size_t begin, std::size_t end) {
-        for (auto i = begin; i < end; ++i) {
-            const float* query = queries.data() + i * dim_;
-            auto out = std::span(result).subspan(i * k, k);
-            if (efSearch) search_hnsw_one(query, out, efSearch, nullptr);
-            else search_one(query, out, budget);
-        }
-    };
-    threads = std::min(threads, count);
-    std::vector<std::future<void>> workers;
-    const auto chunk = count / threads;
-    auto boundary = [&](std::size_t t) { return t * chunk + std::min(t, count % threads); };
-    for (std::size_t t = 1; t < threads; ++t)
-        workers.push_back(std::async(std::launch::async, run, boundary(t), boundary(t + 1)));
-    run(0, boundary(1));
-    for (auto& worker : workers) worker.get();
+    parallel_for(count, threads, [&](std::size_t i) {
+        const float* query = queries.data() + i * dim_;
+        auto out = std::span(result).subspan(i * k, k);
+        if (efSearch) search_hnsw_one(query, out, efSearch, nullptr, l2);
+        else search_one(query, out, budget, l2);
+    });
     return result;
 }
 }

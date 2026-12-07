@@ -7,6 +7,8 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace {
 void require(bool value, const char* message) {
@@ -63,8 +65,36 @@ void test_graph() {
 }
 }
 
+void test_runtime_backends() {
+    std::mt19937 rng(7);
+    std::normal_distribution<float> val(0, 1);
+    std::vector<float> rows(300 * 37), q(9 * 37);
+    for (auto& x : rows) x = val(rng);
+    for (auto& x : q) x = val(rng);
+    vs::Index index(rows, 37, true, vs::HnswConfig{8, 40});
+    require(vs::parse_backend("scalar") == vs::Backend::Scalar, "parse backend");
+    require(std::string(vs::backend_name(vs::Backend::Cuda)) == "cuda", "backend name");
+    bool threw = false;
+    try { vs::parse_backend("gpu"); } catch (const std::invalid_argument&) { threw = true; }
+    require(threw, "unknown backend");
+    // Scalar scores are bit-identical to the reference loop for every search mode.
+    for (auto [budget, ef] : {std::pair<std::size_t, std::size_t>{0, 0}, {64, 0}, {0, 32}}) {
+        const auto scalar = index.search(q, 10, budget, 2, ef, vs::Backend::Scalar);
+        const auto simd = index.search(q, 10, budget, 2, ef, vs::Backend::Simd);
+        require(scalar.size() == simd.size(), "backend result count");
+        for (std::size_t i = 0; i < scalar.size(); ++i) {
+            const double ref = vs::scalar_l2(q.data() + 37 * (i / 10), rows.data() + 37 * scalar[i].id, 37);
+            require(scalar[i].distance == ref, "scalar backend uses the reference kernel");
+            require(std::abs(simd[i].distance - scalar[i].distance) <= 1e-12 * scalar[i].distance + 1e-300,
+                    "scalar and SIMD distances agree to rounding");
+        }
+        if (!budget && !ef) require(index.search(q, 10) == simd, "default exact search is SIMD");
+    }
+}
+
 int main() {
     test_distances();
     test_graph();
+    test_runtime_backends();
     std::cout << "Distance (" << vs::distance_kernel().name << ") and HNSW tests passed\n";
 }

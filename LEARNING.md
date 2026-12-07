@@ -111,8 +111,146 @@ The comparison uses one exact flat FAISS index as a reference and one FAISS HNSW
 | Flat scan and budgeted k-d tree | Optional native HNSW with compact 32-bit link slots and a fixed build seed | [Graph implementation](src/hnsw.cpp), [index dispatch](src/index.cpp) |
 | Python batched searches accepted k, budget and threads | Keyword controls add graph construction and per-call efSearch | [Python bindings](python/bindings.cpp) |
 | Snapshots contained the vector matrix and a tree flag | Graph snapshots add construction settings. Loading rebuilds accelerators. v1 files remain readable and writable for flat and tree indexes. | [Storage](src/storage.cpp), [round-trip and legacy tests](tests/test_python.py) |
+| Exact search ran only on the CPU, with the kernel fixed at compile time | Runtime scalar/SIMD selection and a CUDA exact backend whose results are certified identical to the CPU's (chapters 7–11) | [Backend selection and rerank](src/gpu_search.cpp), [CUDA kernels](src/cuda/backend.cu), [GPU tests](tests/gpu.cpp) |
 | A benchmark compared the tree with a native exact scan | A second runner compares two native modes with two FAISS modes across nine workloads | [FAISS runner](benchmarks/compare.py), [results and reproduction](benchmarks/REPORT.md) |
 
 When you reload a large graph snapshot, budget for another graph build. The file stores vectors and construction settings. Row order and the fixed seed reproduce the graph in the tested build. Different floating-point kernels can resolve a near tie differently during insertion, which can alter the links chosen across machines.
 
 For a final exercise, select a row in the report where a graph loses recall you care about. Hold the corpus and query seed fixed, increase efSearch, and measure again. If query time rises without enough recall recovery, rebuild with higher M or efConstruction and repeat. That sequence distinguishes a narrow query search from a graph whose routes are too sparse for the workload.
+
+## 7. Move the exact scan to a GPU
+
+The exact scan does the same small job for every (query, row) pair: subtract, square, add. There are no dependencies between pairs. That is the shape of work a GPU is built for. A CPU core runs a few instruction streams very fast. A GPU runs tens of thousands of threads, each slowly, and hides the latency of memory by always having another group of threads ready to run.
+
+This chapter uses the NVIDIA T4 that Kaggle provides as its running example. Figures labeled *spec* are NVIDIA's published numbers for that card. Figures labeled *prediction* are arithmetic you should check against [BENCHMARKS.md](BENCHMARKS.md), not measurements.
+
+### Threads, warps and blocks
+
+You launch a **kernel** over a **grid** of **thread blocks**. A block is up to 1,024 threads that run on one **streaming multiprocessor (SM)** and can share fast on-chip memory and synchronize with `__syncthreads()`. The T4 has 40 SMs (spec).
+
+Hardware executes threads in groups of 32 called **warps**. All 32 lanes of a warp issue the same instruction together. If lanes take different branches, the warp runs both paths with some lanes masked off (**divergence**). Blocks in this engine use 256 threads, which is 8 warps.
+
+**Check your understanding.** In `distance_rowwarp` ([src/cuda/backend.cu](src/cuda/backend.cu)) every lane of a warp works on the same row, so the loop bounds are identical across the warp and nothing diverges. The `if (q < nq)` test is uniform too, because `nq` is the same for the whole block.
+
+### The memory hierarchy
+
+| Level | Scope | Size on a T4 (spec) | What this engine keeps there |
+| --- | --- | --- | --- |
+| Registers | One thread | 64K 32-bit registers per SM | Running sums, the 4 × 4 tile of partial distances |
+| Shared memory | One block | Up to 64 KiB per SM | Query batches, coordinate tiles, the top-k buffers |
+| L2 cache | Whole GPU | 4 MiB | Rows re-read by several query groups |
+| Global memory (GDDR6) | Whole GPU | 16 GB at 320 GB/s | The resident index, the distance matrix, candidate lists |
+| Host memory over PCIe 3.0 x16 | CPU and GPU | System RAM, about 16 GB/s theoretical | Queries in, candidates out |
+
+Each step down is roughly an order of magnitude slower. The whole design is about keeping data in the fastest level that can hold it, and moving it down the hierarchy as rarely as possible.
+
+### Memory bandwidth decides single-query speed
+
+Scoring one query against one row of dimension d reads 4d bytes and performs about 3d floating-point operations (a subtraction and a fused multiply-add). That is 0.75 operations per byte. The T4 can do about 8.1 trillion float32 operations per second but only read 320 GB per second (spec). Dividing gives about 25 operations per byte. Any kernel below that ratio is **memory-bound**: the arithmetic units wait on memory.
+
+A single query is far below it. The fastest possible single-query scan of 1M × 128 vectors is reading 512 MB at 320 GB/s, about 1.6 ms (*prediction*, a lower bound). At 1M × 768 it is about 9.6 ms. Real kernels reach some fraction of peak bandwidth.
+
+**Batching changes the ratio.** If one row load serves B queries, the kernel performs 0.75 × B operations per byte. At B ≈ 33 the T4 would reach its compute limit. This is why the GPU's advantage is expected to grow with batch size, and why the benchmark grid varies the batch.
+
+### Coalescing: how a warp reads memory
+
+When the 32 lanes of a warp load from global memory, the hardware combines their addresses into as few 32-byte sectors as possible. If lane i reads address `base + 4i`, the warp needs four sectors for 128 bytes, every byte of which is used. That is a **coalesced** load.
+
+Compare the three distance kernels:
+
+- **`naive`** gives each thread one row. Lane i reads `row[i * d + j]`. For d = 128, neighbouring lanes are 512 bytes apart, so a single warp instruction touches 32 different sectors and uses 4 bytes from each. The cache can recover some of that, but the access pattern is the reason this kernel exists: it is the baseline to profile against.
+- **`rowwarp`** gives each warp one row. Lane l reads coordinates l, l + 32, l + 64… so each load instruction covers 128 contiguous bytes. The 32 partial sums are then combined with five `__shfl_xor_sync` steps, which exchange registers between lanes without touching memory.
+- **`tiled`** stages a 64-row × 16-coordinate tile into shared memory. Sixteen consecutive threads read sixteen consecutive floats of one row, so each half-warp reads one 64-byte segment.
+
+### Shared memory and tiling
+
+Shared memory is on the SM itself, so a value loaded once from global memory can be read many times cheaply. The `tiled` kernel loads 64 queries and 64 rows for 16 coordinates at a time. Each of the 256 threads computes a 4 × 4 block of (query, row) distances in registers. Every value it reads from shared memory feeds four fused multiply-adds. One global load of a row coordinate is reused by all 64 queries in the tile.
+
+Shared memory is divided into 32 **banks**. If two lanes of a warp read different addresses in the same bank, the reads are serialized. The tiles are declared `[16][65]` rather than `[16][64]`. The extra column shifts each row of the tile by one bank, which reduces conflicts when threads store a column. During the compute loop, threads with neighbouring `tx` read neighbouring addresses, which is conflict-free.
+
+`rowwarp` keeps up to 16 queries in shared memory for small batches. Its lanes read consecutive coordinates, which map to consecutive banks.
+
+### Occupancy
+
+**Occupancy** is the fraction of an SM's warp slots that are filled. A T4 SM holds up to 32 resident warps (spec). Each block's need for registers and shared memory limits how many blocks fit at once. With 256-thread blocks, an SM fits four blocks only if each thread uses at most 64 registers (64K ÷ 1,024 threads). The build prints actual register and shared-memory use per kernel (`--ptxas-options=-v`, saved to `ptxas.txt` by the GPU suite), so you can do this arithmetic for the real kernels.
+
+Higher occupancy hides memory latency, because the SM can switch to another warp while one waits. It is not a goal in itself. The tiled kernel deliberately spends registers on a 4 × 4 accumulator tile to increase arithmetic per load. That can be the right trade even if fewer warps fit.
+
+### Host-device transfers
+
+The GPU has its own memory. Data moves over PCIe, which is far slower than either side's memory. Three choices keep this off the critical path:
+
+1. **The index stays resident.** `Index.to_gpu()` copies the vectors once. Each search sends only the queries, 4d bytes each, and receives only the candidate list. For a batch of 256 queries at d = 768 that is 786 KB in and about 86 KB out (256 × 42 candidates × 8 bytes). Re-uploading a 3 GB index per search would cost far more than the search itself. The benchmark records the one-time upload so you can see the difference.
+2. **Pinned memory.** Ordinary (pageable) host memory can be moved by the operating system, so the driver must first copy it into a pinned bounce buffer before the GPU's DMA engine can read it. The engine allocates pinned buffers with `cudaMallocHost` and reuses them. The `transfer-bench` tool measures pageable vs pinned bandwidth on your machine.
+3. **Asynchronous copies on a stream.** Copies and kernels are queued on one CUDA stream with `cudaMemcpyAsync`, so the host does not block between them. The upload of the index goes through two pinned buffers, so the CPU's copy into one buffer overlaps the DMA from the other.
+
+The engine does not split a search into several streams. The point of multiple streams is to overlap transfers with computation. Here the per-search transfers are small compared with the distance kernels (the CUDA timing breakdown in BENCHMARKS.md shows both), so the extra complexity would buy little. Measure before adding it.
+
+### Measuring kernels with CUDA events
+
+A kernel launch returns to the host immediately. Timing it with a CPU clock measures the launch, not the work. **CUDA events** are timestamps recorded on the GPU's own stream. The engine records events around the query upload, each distance kernel, each selection step and the candidate download, then reads the elapsed times after the stream finishes. `Index.profile_search` returns them:
+
+```python
+ids, distances, t = index.profile_search(queries, k=10, backend="cuda")
+print(t["distance_ms"], t["select_ms"], t["upload_ms"], t["download_ms"], t["rerank_ms"], t["total_ms"])
+```
+
+End-to-end latency adds the Python call, the copy into pinned memory, the host rerank and result conversion. BENCHMARKS.md reports kernel time and end-to-end time side by side, because a fast kernel can still lose to a CPU once fixed overheads are included.
+
+## 8. Select the top k on a GPU
+
+On a CPU, the scan keeps a heap of the best k and makes one comparison per row. A heap is sequential, so it does not suit 256 cooperating threads. The GPU version uses filtering plus occasional sorting:
+
+1. Each block owns a shared-memory buffer of 2 × CAP keys. The first half holds the best keys so far. The second half is an append buffer.
+2. Each thread reads one distance per round and builds a 64-bit **key**: the float's bits in the high half and the row ID in the low half. Nonnegative IEEE floats sort like their bit patterns, so comparing keys compares distances and breaks ties by the smaller row ID. That is the CPU's tie rule.
+3. A thread appends its key only if it beats the current threshold, using `atomicAdd` to claim a slot.
+4. When the buffer might overflow on the next round, the block **bitonic-sorts** all 2 × CAP keys. A bitonic sort is a fixed network of compare-and-swap steps, so every thread does the same work at each step. The best keys end up in the first half and the threshold tightens.
+
+Early in the scan almost every key is accepted. Later, only rows better than the current threshold are, which is rare. Most rounds then cost one comparison per thread.
+
+The order in which atomics land varies from run to run. Results are still deterministic, because every key is unique (it contains the row ID) and the final list is sorted.
+
+A single block per query would leave most of the GPU idle at batch 1. So each chunk of rows is split into **slices**, enough that there are several blocks per SM. A second kernel merges each query's slice lists into one running list.
+
+## 9. Make float32 results identical to the CPU
+
+The CPU accumulates in double precision. Double-precision arithmetic on a T4 runs at 1/32 of the float32 rate (spec), so the kernels use float32. Float32 rounding can reorder near-ties, which would make the GPU disagree with the CPU on some queries. The engine avoids that with a **certificate**:
+
+1. The GPU returns `W` candidates per query, where `W = max(2k, k + 32)`, ranked by float32 distance.
+2. The host rescores those W rows with the CPU kernel in double precision and takes the best k.
+3. Standard floating-point error analysis bounds the float32 error. For a sum of d nonnegative terms, where each subtraction, square and addition rounds once, the computed value is within γ(d + 3) × true value, where γ(m) = m·u / (1 − m·u) and u = 2⁻²⁴. Gradual underflow adds a tiny absolute term. The code doubles the bound as a safety margin.
+4. Every row the GPU did *not* return has a float32 distance at least as large as the W-th candidate's. The bound turns that into a lower bound on its exact distance. If that lower bound is strictly greater than the k-th rescored distance, no excluded row can enter the top k, so the result equals the CPU's.
+5. Otherwise, the host rescans that query on the CPU. This happens with exact ties at the boundary (for example, many duplicate rows) and when float32 overflows.
+
+**Worked example.** At d = 768, the relative bound is 2 × γ(771) ≈ 9.2 × 10⁻⁵. Suppose the 42nd candidate has float32 distance 200.0 and the 10th rescored distance is 199.9. The excluded rows have exact distance at least 200.0 / (1 + 9.2 × 10⁻⁵) ≈ 199.98, which is greater than 199.9. The result is certified. If the 10th distance were 199.99, the bound would not separate them and the query would fall back.
+
+The result is that every CUDA search returns the same IDs and the same double-precision distances as the CPU SIMD scan. The tests check this with exact equality. The fallback rate is reported in the benchmarks, because a workload with many near-ties would pay for CPU rescans.
+
+**Batch size can change the candidates, not the answer.** `rowwarp` adds 32 lane partials as a tree, while `tiled` and `naive` add coordinates in order. The float32 distances therefore differ in the last bits between kernels, and `auto` picks the kernel by batch size. The same query can get a slightly different candidate list in a batch of 4 than in a batch of 64. The error bound holds for any order of addition, so the certified final result is the same either way.
+
+**Scalar vs SIMD.** The scalar and SIMD CPU kernels add in different orders, so their distances can differ in the last bits (chapter 2). The CUDA backend rescores with the SIMD kernel, which the default search uses, so "identical to the CPU" means identical to `backend="simd"`.
+
+## 10. Profile, then optimize
+
+The order matters. The `naive` kernel was written first so there is a baseline to measure against. Then:
+
+1. **CUDA events** split end-to-end time into transfers, distance, selection and rerank (chapter 7). This shows *which* stage to work on.
+2. **`ptxas -v`** shows register and shared-memory use per kernel, the inputs to occupancy.
+3. **Nsight Systems** (`nsys`) shows a timeline of kernels and copies, which reveals gaps where the GPU sits idle.
+4. **Nsight Compute** (`ncu`) reports, for one kernel, achieved memory bandwidth as a fraction of peak, occupancy and stall reasons. It needs access to the GPU's performance counters, which hosted notebooks such as Kaggle usually block. The GPU suite records whether it worked.
+5. **compute-sanitizer** checks for out-of-bounds accesses (`memcheck`), shared-memory races (`racecheck`), reads of uninitialized memory (`initcheck`) and invalid `__syncthreads` use (`synccheck`). The suite runs all four on a reduced test sweep.
+
+Each kernel change is then measured with the `ablation` step of the suite, which runs the three distance kernels on the same data.
+
+## 11. Choose a backend
+
+`backend="auto"` picks CUDA only if you placed the index on the GPU with `to_gpu()`, the search is exact, k ≤ 512, and queries × rows × dimension reaches a threshold (`vector_search.set_cuda_auto_threshold`). The default threshold is 1,280,000: the smallest workload measured (1 query × 10,000 rows × 128 dims), where CUDA on a T4 was already faster than the native SIMD scan ([BENCHMARKS.md](BENCHMARKS.md#results-nvidia-gpu)). Smaller workloads were not measured and stay on the CPU. HNSW and the k-d tree always run on the CPU. Their work is a chain of dependent, data-dependent memory reads, which suits a CPU core better than thousands of threads.
+
+| Situation | Likely best choice | Why |
+| --- | --- | --- |
+| Need guaranteed exact results, large batches | CUDA exact | Batching makes the GPU compute-bound. Results are identical to the CPU. |
+| Need exact results, one query at a time, small corpus | SIMD CPU | Launch and transfer overhead can exceed the whole CPU scan |
+| Can accept ~95–99% recall | HNSW on the CPU | Scores a few thousand rows instead of all of them |
+| Studying kernel behaviour | Scalar CPU | The reference loop, for comparisons |
+
+Treat the table as hypotheses. The crossover table in BENCHMARKS.md answers the question for the measured hardware.

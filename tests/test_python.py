@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
+import vector_search
 from vector_search import Index
 
 
@@ -152,6 +153,58 @@ class SearchTests(unittest.TestCase):
         ids, distances = idx.search(np.zeros((1, 3)), budget=57, k=99)
         np.testing.assert_array_equal(ids[0], np.arange(57))
         np.testing.assert_array_equal(distances[0], np.zeros(57))
+
+
+class BackendTests(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(5)
+        self.rows = rng.normal(size=(3000, 48)).astype("f4")
+        self.queries = rng.normal(size=(17, 48)).astype("f4")
+        self.index = Index(self.rows)
+
+    def test_cpu_backends_and_validation(self):
+        simd_ids, simd_d = self.index.search(self.queries, backend="simd")
+        scalar_ids, scalar_d = self.index.search(self.queries, backend="scalar")
+        np.testing.assert_array_equal(simd_ids, scalar_ids)
+        np.testing.assert_allclose(simd_d, scalar_d, rtol=1e-12)
+        np.testing.assert_array_equal(self.index.search(self.queries)[0], simd_ids)
+        with self.assertRaises(ValueError):
+            self.index.search(self.queries, backend="gpu")
+        with self.assertRaises(ValueError):
+            self.index.search(self.queries, backend="cuda")  # not resident on a GPU
+        ids, _, timing = self.index.profile_search(self.queries, backend="scalar")
+        np.testing.assert_array_equal(ids, scalar_ids)
+        self.assertEqual(timing["backend_used"], "scalar")
+        self.assertGreater(timing["total_ms"], 0)
+        self.assertIsInstance(vector_search.cuda_compiled, bool)
+        self.assertEqual(vector_search.cuda_available(), len(vector_search.cuda_devices()) > 0)
+
+    def test_cuda_matches_cpu_exactly(self):
+        if not vector_search.cuda_available():
+            self.skipTest("no CUDA device")
+        self.index.to_gpu()
+        self.assertTrue(self.index.on_gpu)
+        self.assertGreaterEqual(self.index.gpu_bytes, self.rows.nbytes)
+        want = self.index.search(self.queries, k=25, backend="simd")
+        for kernel in ("naive", "rowwarp", "tiled", "auto"):
+            vector_search.set_cuda_kernel(kernel)
+            got = self.index.search(self.queries, k=25, backend="cuda", threads=2)
+            np.testing.assert_array_equal(got[0], want[0])
+            np.testing.assert_array_equal(got[1], want[1])
+        ids, distances, timing = self.index.profile_search(self.queries, k=25, backend="cuda")
+        np.testing.assert_array_equal(ids, want[0])
+        self.assertEqual(timing["backend_used"], "cuda")
+        self.assertGreaterEqual(timing["total_ms"], timing["rerank_ms"])
+        old = vector_search.cuda_auto_threshold()
+        try:
+            vector_search.set_cuda_auto_threshold(0)
+            self.assertEqual(self.index.profile_search(self.queries)[2]["backend_used"], "cuda")
+        finally:
+            vector_search.set_cuda_auto_threshold(old)
+        with self.assertRaises(ValueError):
+            self.index.search(self.queries, k=600, backend="cuda")
+        self.index.release_gpu()
+        self.assertFalse(self.index.on_gpu)
 
 
 if __name__ == "__main__":
