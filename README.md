@@ -2,7 +2,7 @@
 
 A standalone C++20 nearest-neighbor library, a command-line client and a batched Python interface. The C++ engine owns a contiguous row-major float32 matrix, computes squared Euclidean distances in double precision and returns zero-based row IDs. Equal distances resolve to the smaller ID.
 
-The engine also supports HNSW and hardware-dispatched distance kernels. Start with the [learning guide](LEARNING.md) for a worked search, SIMD examples, tuning exercises and a tour of the changes. The [FAISS comparison](benchmarks/REPORT.md) covers all nine requested workloads.
+The engine also supports HNSW, hardware-dispatched distance kernels and an optional CUDA backend for exact search whose results are identical to the CPU's ([GPU section](#gpu-acceleration-cuda)). Start with the [learning guide](LEARNING.md) for a worked search, SIMD examples, tuning exercises and a tour of the changes. The [FAISS comparison](benchmarks/REPORT.md) covers all nine requested workloads.
 
 ## High-recall benchmark
 
@@ -82,6 +82,66 @@ print(distance_backend)  # neon, avx2 or scalar
 
 In C++, construct `vs::Index graph(rows, dim, false, vs::HnswConfig{16, 100})` and call `graph.search(queries, 10, 0, 4, 64)`. An ordinary `search(queries)` still requests the exact scan. Set a positive `efSearch` for graph search or a positive `budget` for tree search. You can build both accelerators for the same vectors. Set `2 <= M <= 256`, `efConstruction >= M` and `efSearch >= min(k, size)`. The last parameter is per call, so concurrent readers can use different recall settings.
 
+## GPU acceleration (CUDA)
+
+Exact search can run on the CPU (scalar or SIMD) or on an NVIDIA GPU. CUDA is optional. The Makefile never needs it, and CMake builds without it unless you ask.
+
+> **Status.** The CUDA kernels in this branch have not yet been compiled or run on an NVIDIA GPU. The host pipeline (rescoring, the exactness certificate, fallbacks, threading and the Python API) is tested on CPUs through an emulator build, described below. GPU correctness and every GPU number will come from the Kaggle run described in [BENCHMARKS.md](BENCHMARKS.md#how-to-reproduce-on-a-gpu). Until then, treat the GPU path as unverified.
+
+### Architecture
+
+```
+Index.search(queries, backend=...)
+ ├─ scalar / simd ─► CPU scan, tree or HNSW with the chosen distance kernel
+ └─ cuda (exact only)
+      host: copy queries into pinned memory ─► async upload on a CUDA stream
+      GPU:  distance kernel (naive | rowwarp | tiled) ─► float32 distance matrix chunk
+            block top-k per slice ─► merge into a running list of W candidates per query
+      host: download W candidates ─► rescore in double with the CPU kernel
+            ─► certificate holds? return : rescan this query on the CPU
+```
+
+- **Resident index.** `to_gpu()` copies the vectors to device memory once, through double-buffered pinned staging. Each search transfers only queries in and candidate keys out.
+- **Kernels.** `rowwarp` (one warp per row, coalesced, up to 16 queries in shared memory) handles batches under 16. `tiled` (64 × 64 shared-memory tiles with 4 × 4 register blocking) handles larger batches. `naive` is the unoptimized baseline kept for profiling. `vector_search.set_cuda_kernel(name)` overrides the choice.
+- **Exactness.** The GPU computes float32 distances. A rounding-error bound proves when its candidate list must contain the CPU's top k. The host then returns exactly the CPU's IDs and double-precision distances. Ties still resolve to the smaller row ID. [How the certificate works](LEARNING.md#9-make-float32-results-identical-to-the-cpu)
+- **Limits.** CUDA search needs k ≤ 512 and fewer than 2³² rows. Tree and HNSW search stay on the CPU.
+
+### Build with CUDA
+
+Requirements: CUDA toolkit 11.8 or newer, CMake ≥ 3.20, a C++20 host compiler and an NVIDIA driver to run.
+
+```sh
+cmake -S . -B build/cuda -DVS_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75   # 75 = T4; use your GPU's
+cmake --build build/cuda -j
+ctest --test-dir build/cuda --output-on-failure
+export PYTHONPATH="$PWD/build/cuda"
+```
+
+Without `-DCMAKE_CUDA_ARCHITECTURES` the build targets sm_60 through sm_90. `cmake -S . -B build/cmake` (CUDA off) builds the same CPU library as the Makefile. The CUDA library compiles without a GPU attached. The CUDA tests then report a skip.
+
+**Emulator build (no GPU needed).** `make BUILD=build/emu CPPFLAGS=-DVS_CUDA_EMULATOR test`, or `-DVS_CUDA_EMULATOR=ON` with CMake, replaces the device with a CPU model of the same contract (float32 candidates, then rescoring). It tests the host pipeline and Python API on any machine. It says nothing about GPU speed or kernel correctness, and the benchmark report refuses its timings.
+
+### Use it from Python
+
+```python
+import vector_search as vs
+from vector_search import Index
+
+print(vs.cuda_available(), vs.cuda_devices())
+index = Index(vectors)
+index.to_gpu()                                   # resident copy on device 0
+ids, d = index.search(queries, k=10, backend="cuda")
+ids2, d2 = index.search(queries, k=10, backend="simd")
+assert (ids == ids2).all() and (d == d2).all()   # identical by construction
+
+ids, d, timing = index.profile_search(queries, k=10, backend="cuda")
+print(timing)  # distance_ms, select_ms, upload_ms, download_ms, rerank_ms, total_ms, fallbacks
+```
+
+`backend` accepts `auto` (default), `scalar`, `simd` or `cuda`. `auto` uses CUDA only for exact searches on an index you placed on the GPU, when queries × rows × dimension reaches `vs.cuda_auto_threshold()`. The default threshold is a placeholder until it is calibrated from measurements. CPU searches release the GIL. `to_gpu()` should not run concurrently with searches on the same index. Concurrent CUDA searches on one index are serialized.
+
+In C++, call `index.to_gpu()` and pass `vs::Backend::Cuda` (and optionally a `vs::GpuTiming*`) as the last arguments of `search`.
+
 ## Search text
 
 With the extension on `PYTHONPATH`, install the demo's encoder dependencies and run
@@ -122,3 +182,19 @@ Historical run of the original scalar engine on arm64 macOS with Apple Clang 17 
 | Tree, budget 1,024 | 47.8 µs | 53.8 µs | 81,462 | 1.648 | 0.947 |
 
 At budget 1,024 the same tree recovered 40.0% of the exact neighbors on the Gaussian workload. The difference illustrates how strongly this index depends on the geometry of the data. Both benchmark commands print construction time, latency percentiles, throughput, memory and recall for each setting.
+
+## Benchmarks and continuous integration
+
+- [BENCHMARKS.md](BENCHMARKS.md): the CPU/GPU comparison, its protocol and how to reproduce it on Kaggle or a cloud GPU.
+- [benchmarks/REPORT.md](benchmarks/REPORT.md): the earlier native-vs-FAISS CPU study.
+- GitHub Actions ([ci.yml](.github/workflows/ci.yml)) builds and tests on Linux and macOS, with native SIMD, forced scalar and the CUDA emulator, through both Make and CMake. It also runs the Python tests and a tiny benchmark through the harness, and compiles the CUDA kernels with `nvcc` in NVIDIA's container. GitHub-hosted runners have no GPU, so that job compiles without running anything.
+
+### Self-hosted GPU runner
+
+[gpu.yml](.github/workflows/gpu.yml) runs the CUDA build, tests and `compute-sanitizer` on a machine you register as a runner. It only starts when you trigger it manually.
+
+1. On a Linux machine with an NVIDIA GPU, install the driver, the CUDA toolkit, CMake ≥ 3.20, git and Python 3 with pip.
+2. In the GitHub repository, open **Settings → Actions → Runners → New self-hosted runner** and follow the commands. When asked for labels, add `gpu`.
+3. Run the **GPU** workflow from the Actions tab. Results are uploaded as the `gpu-results` artifact.
+
+Only register a runner on a repository you control. A self-hosted runner executes the workflow's code on your machine.

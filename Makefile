@@ -17,14 +17,17 @@ endif
 endif
 endif
 FLAGS = $(CPPFLAGS) $(SDK_CPPFLAGS) $(CXXFLAGS) -std=c++20 -Wall -Wextra -Wpedantic -pthread -Iinclude
-CORE = $(BUILD)/index.o $(BUILD)/storage.o $(BUILD)/distance.o $(BUILD)/hnsw.o
+CORE = $(BUILD)/index.o $(BUILD)/storage.o $(BUILD)/distance.o $(BUILD)/hnsw.o \
+       $(BUILD)/gpu_search.o $(BUILD)/cuda_stub.o
 
 .PHONY: all bindings test test-python explorer
 all: $(BUILD)/vector-search
 
 $(BUILD):
 	mkdir -p $@
-$(BUILD)/%.o: src/%.cpp $(wildcard include/*.hpp src/*.hpp) | $(BUILD)
+$(BUILD)/%.o: src/%.cpp $(wildcard include/*.hpp src/*.hpp src/cuda/*.hpp) | $(BUILD)
+	$(CXX) $(FLAGS) -fPIC -c $< -o $@
+$(BUILD)/cuda_stub.o: src/cuda/stub.cpp src/cuda/backend.hpp $(wildcard include/*.hpp) | $(BUILD)
 	$(CXX) $(FLAGS) -fPIC -c $< -o $@
 $(BUILD)/libvector_search.a: $(CORE)
 	$(AR) rcs $@ $^
@@ -33,14 +36,17 @@ $(BUILD)/vector-search: src/cli.cpp $(BUILD)/libvector_search.a
 ifneq ($(filter bindings test-python explorer,$(MAKECMDGOALS)),)
 bindings: $(BUILD)/vector_search$(EXT)
 $(BUILD)/vector_search$(EXT): python/bindings.cpp $(BUILD)/libvector_search.a
-	$(CXX) $(FLAGS) -fPIC $(MODULE_FLAGS) -I"$(PY_INCLUDE)" -isystem "$(PYBIND_INCLUDE)" $^ -o $@
+	$(CXX) $(FLAGS) -Isrc -fPIC $(MODULE_FLAGS) -I"$(PY_INCLUDE)" -isystem "$(PYBIND_INCLUDE)" $^ -o $@
 endif
 $(BUILD)/test-engine: tests/engine.cpp $(BUILD)/libvector_search.a
 	$(CXX) $(FLAGS) $^ -o $@
 $(BUILD)/test-accelerators: tests/accelerators.cpp $(BUILD)/libvector_search.a
 	$(CXX) $(FLAGS) $^ -o $@
-test: $(BUILD)/test-engine $(BUILD)/test-accelerators $(BUILD)/vector-search
+$(BUILD)/test-gpu: tests/gpu.cpp $(BUILD)/libvector_search.a
+	$(CXX) $(FLAGS) -Isrc $^ -o $@
+test: $(BUILD)/test-engine $(BUILD)/test-accelerators $(BUILD)/test-gpu $(BUILD)/vector-search
 	$(BUILD)/test-accelerators
+	$(BUILD)/test-gpu
 	$(BUILD)/test-engine
 	sh tests/cli.sh "$(BUILD)/vector-search"
 test-python: bindings

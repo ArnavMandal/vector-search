@@ -10,5 +10,8 @@ struct DistanceKernel {
 };
 
 double scalar_l2(const float*, const float*, std::size_t);
+// The fastest CPU kernel this process supports (NEON, AVX2 or scalar).
 const DistanceKernel& distance_kernel();
+// The portable reference loop, selectable at run time for comparisons.
+const DistanceKernel& scalar_kernel();
 }

@@ -11,7 +11,7 @@ public:
     const HnswConfig config;
     std::size_t storage_bytes() const;
     std::vector<Neighbor> search(const float* rows, std::size_t dim, const float* query,
-                                 std::size_t ef, HnswTrace* trace) const;
+                                 std::size_t ef, HnswTrace* trace, L2Kernel l2) const;
 
 private:
     using Id = std::uint32_t;

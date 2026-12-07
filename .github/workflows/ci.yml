@@ -1,0 +1,88 @@
+name: CI
+
+# GitHub-hosted runners have no NVIDIA GPU. These jobs build and test every CPU
+# path, run the CUDA host pipeline against the CPU emulator, and compile the
+# CUDA kernels with nvcc. GPU execution runs in gpu.yml on a self-hosted runner.
+on:
+  push:
+  pull_request:
+
+jobs:
+  cpu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pybind11>=2.13.6" numpy
+      - name: Native SIMD build
+        run: make -j4 test
+      - name: Forced scalar build
+        run: make -j4 BUILD=build/scalar CPPFLAGS=-DVS_FORCE_SCALAR test
+      - name: CUDA host pipeline on the CPU emulator
+        run: make -j4 BUILD=build/emu CPPFLAGS=-DVS_CUDA_EMULATOR test
+      - name: Python tests
+        run: make test-python PYTHON=python
+      - name: Python tests on the CPU emulator
+        run: |
+          make BUILD=build/emu CPPFLAGS=-DVS_CUDA_EMULATOR bindings PYTHON=python
+          PYTHONPATH=build/emu python tests/test_python.py
+
+  cmake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pybind11>=2.13.6" numpy
+      - name: CMake without CUDA
+        run: |
+          cmake -S . -B build/cmake -DPython3_EXECUTABLE="$(which python)"
+          cmake --build build/cmake -j4
+          ctest --test-dir build/cmake --output-on-failure
+      - name: CMake with the CUDA emulator
+        run: |
+          cmake -S . -B build/emu -DVS_CUDA_EMULATOR=ON -DPython3_EXECUTABLE="$(which python)"
+          cmake --build build/emu -j4
+          ctest --test-dir build/emu --output-on-failure
+
+  benchmark-harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r benchmarks/requirements.txt
+      - run: make -j4 bindings PYTHON=python
+      - name: Existing FAISS comparison self-test
+        run: PYTHONPATH=build python benchmarks/test_compare.py
+      - name: Tiny CPU grid through the GPU benchmark harness and report
+        run: |
+          PYTHONPATH=build python benchmarks/gpu_bench.py --rows 2000 --dims 32 --batches 1 16 \
+            --engines native-scalar native-simd faiss-flat native-hnsw faiss-hnsw --queries 32 \
+            --efSearch 16 32 --time-budget 0.2 --min-calls 3 --output smoke.jsonl
+          python benchmarks/gpu_report.py smoke.jsonl > smoke.md
+          grep -q "native-simd" smoke.md
+
+  cuda-compile:
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:12.4.1-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-dev python3-venv git
+      - run: python3 -m venv /opt/venv && /opt/venv/bin/pip install "pybind11>=2.13.6" numpy
+      - name: Build with CUDA (compile only; no device on this runner)
+        run: |
+          cmake -S . -B build/cuda -DVS_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="60;75;80;86" \
+                -DPython3_EXECUTABLE=/opt/venv/bin/python
+          cmake --build build/cuda -j4 2>&1 | tee build.log
+          grep "ptxas info" build.log || true
+      - name: CPU tests in the CUDA build (CUDA tests report a skip)
+        run: ctest --test-dir build/cuda --output-on-failure

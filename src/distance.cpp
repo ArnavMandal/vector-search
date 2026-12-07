@@ -63,4 +63,9 @@ const DistanceKernel& distance_kernel() {
     }();
     return kernel;
 }
+
+const DistanceKernel& scalar_kernel() {
+    static const DistanceKernel kernel{"scalar", scalar_l2};
+    return kernel;
+}
 }
