@@ -8,6 +8,10 @@ The engine also supports HNSW, hardware-dispatched distance kernels and an optio
 
 On one million 128-dimensional vectors, native HNSW recovered **95.82%** of the exact top ten at **2.15 ms p95** and **659 queries/s**. FAISS HNSW recovered **97.03%** at **1.26 ms p95** and **1,103 queries/s**. The comparison uses one CPU thread, the same clustered corpus, and separate calibration and test queries. [100K and 1M results, memory and reproduction command](benchmarks/REPORT.md#high-recall-at-100k-and-1m-vectors)
 
+## GPU benchmark
+
+On an NVIDIA Tesla T4, exact search over **1M × 768** vectors takes **12.2 ms** per query. The native SIMD scan on the same 4-vCPU host takes 332 ms, and FAISS flat takes 375 ms. CUDA results are **bit-identical to the CPU** in all 36 measured settings. For single queries the kernel reads memory at **81% of the T4's peak bandwidth**. A fast CPU still wins on small single queries: on 10K × 128, FAISS on an Apple M2 takes 0.12 ms against 0.20 ms on the T4. [Full results and caveats](BENCHMARKS.md#results-nvidia-gpu)
+
 ## Open the search explorer
 
 The local browser demo plots 300 seeded 2D vectors. Click the map to move the query, or focus it and use the arrow keys. Adjust `efSearch` to compare the number of exact neighbors recovered with the number of unique rows HNSW scored.
